@@ -21,11 +21,18 @@ export default function LoginPage() {
       .eq("staff_id", staffId.toUpperCase())
       .single();
 
-    if (error || !profile) {
-      alert("Invalid Staff ID");
-      setLoading(false);
-      return;
-    }
+    if (error) {
+  console.log("Profile lookup error:", error);
+  alert(error.message);
+  setLoading(false);
+  return;
+}
+
+if (!profile) {
+  alert("No profile found.");
+  setLoading(false);
+  return;
+}
 
     // Login using the email behind the Staff ID
     const { error: loginError } =
