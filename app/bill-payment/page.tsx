@@ -5,6 +5,7 @@ import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import { supabase } from "@/lib/supabase";
 import { useAuth } from "@/components/AuthProvider";
+import { useRequireCashSession } from "@/hooks/useRequireCashSession";
 
 export default function BillPaymentPage() {
   const [billType, setBillType] = useState("Airtime");
@@ -15,6 +16,7 @@ export default function BillPaymentPage() {
   const [remarks, setRemarks] = useState("");
   const [loading, setLoading] = useState(false);
   const { profile } = useAuth();
+  useRequireCashSession();
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -48,8 +50,9 @@ if (!session) {
         {
   receipt_number: receiptNumber,
   transaction_type: "Bill Payment",
+  cashier_id: profile?.id,
   bill_type: billType,
-  customer_name: customerName,
+customer_name: customerName.trim() || null,
   session_id: session.id,
   amount: Number(amount),
   customer_charge: Number(customerCharge),
@@ -125,12 +128,14 @@ setRemarks("");  }
                 Customer Name
               </label>
 
-              <input
-                className="border rounded-lg w-full p-3"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-              />
+             <input
+  className="border rounded-lg w-full p-3"
+  value={customerName}
+  onChange={(e) =>
+    setCustomerName(e.target.value)
+  }
+  placeholder="Customer Name (Optional)"
+/>
             </div>
 
             <div>

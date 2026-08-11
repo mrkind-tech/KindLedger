@@ -56,30 +56,41 @@ const { profile } = useAuth();
   .from("transactions")
   .select("*")
   .eq("session_id", data.id);
-  let deposits = 0;
+ let deposits = 0;
 let withdrawals = 0;
+let billPayments = 0;
+let transfers = 0;
 let charges = 0;
 
 transactions?.forEach((trx: any) => {
-  if (trx.transaction_type === "Deposit") {
-    deposits += Number(trx.amount);
-    charges += Number(trx.customer_charge || 0);
+  switch (trx.transaction_type) {
+    case "Deposit":
+      deposits += Number(trx.amount);
+      break;
+
+    case "Withdrawal":
+      withdrawals += Number(trx.amount);
+      break;
+
+    case "Bill Payment":
+      billPayments += Number(trx.amount);
+      break;
+
+    case "Transfer":
+      transfers += Number(trx.amount);
+      break;
   }
 
-  if (trx.transaction_type === "Withdrawal") {
-    withdrawals += Number(trx.amount);
-    charges += Number(trx.charge_collected || 0);
-  }
-
-  if (trx.transaction_type === "Bill Payment") {
-    charges += Number(trx.customer_charge || 0);
-  }
+  charges += Number(trx.customer_charge || 0);
 });
+
 const expected =
   Number(data.opening_cash) +
   deposits +
   charges -
-  withdrawals +
+  withdrawals -
+  billPayments -
+  transfers +
   added -
   removed;
 

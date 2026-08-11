@@ -13,10 +13,14 @@ export default function Sidebar() {
   const menu = [
     { name: "Dashboard", href: "/dashboard", roles: ["ADMIN", "MANAGER", "CASHIER"] },
 
-    // Cash Management
-    { name: "Opening Cash", href: "/opening-cash", roles: ["ADMIN", "MANAGER", "CASHIER"] },
-    { name: "Cash Adjustments", href: "/cash-adjustments", roles: ["ADMIN", "MANAGER", "CASHIER"] },
+   // Cash Management
+{ name: "Open Cash", href: "/opening-cash", roles: ["ADMIN", "MANAGER", "CASHIER"] },
 
+{ name: "Close Cash", href: "/closing-cash", roles: ["ADMIN", "MANAGER", "CASHIER"] },
+
+{ name: "Cash Adjustments", href: "/cash-adjustments", roles: ["ADMIN", "MANAGER", "CASHIER"] },
+
+{ name: "Cash Sessions", href: "/cash-sessions", roles: ["ADMIN", "MANAGER"] },
     // Transactions
     { name: "Withdrawal", href: "/withdrawal", roles: ["ADMIN", "MANAGER", "CASHIER"] },
     { name: "Deposit", href: "/deposit", roles: ["ADMIN", "MANAGER", "CASHIER"] },

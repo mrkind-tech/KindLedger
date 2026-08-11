@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import { supabase } from "@/lib/supabase";
+import { useRequireCashSession } from "@/hooks/useRequireCashSession";
 
 type Channel = {
   id: number;
@@ -22,6 +23,7 @@ export default function DepositPage() {
   const [loading, setLoading] = useState(false);
   const { profile } = useAuth();
   const [settings, setSettings] = useState<any>(null);
+  useRequireCashSession();
 
   useEffect(() => {
     loadDepositChannels();
@@ -81,7 +83,7 @@ const { data, error } = await supabase
   .insert([
     {
       receipt_number: receiptNumber,
-      customer_name: customerName,
+customer_name: customerName.trim() || null,
       transaction_type: "Deposit",
       cashier_id: profile?.id,
       channel_id: Number(terminalId),
@@ -163,12 +165,13 @@ const { data, error } = await supabase
               </label>
 
               <input
-                type="text"
-                className="border rounded-lg w-full p-3"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-              />
+  className="border rounded-lg w-full p-3"
+  value={customerName}
+  onChange={(e) =>
+    setCustomerName(e.target.value)
+  }
+  placeholder="Customer Name (Optional)"
+/>
             </div>
 
             <div>

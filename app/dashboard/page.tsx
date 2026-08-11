@@ -1,9 +1,11 @@
 "use client";
 
+import { getDashboardData } from "@/lib/dashboard";
+import { useAuth } from "@/components/AuthProvider";
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
-import { supabase } from "@/lib/supabase";
+
 
 type Transaction = {
   id: number;
@@ -15,6 +17,7 @@ type Transaction = {
 };
 
 export default function DashboardPage() {
+  const { profile } = useAuth();
 
   const [loading, setLoading] = useState(true);
 
@@ -41,166 +44,79 @@ export default function DashboardPage() {
 
   const [cashiers, setCashiers] = useState<any[]>([]);
 
-  useEffect(() => {
+ useEffect(() => {
+  if (profile) {
     loadDashboard();
-  }, []);
-
-  async function loadDashboard() {
-
-    setLoading(true);
-
-    await Promise.all([
-      loadSummary(),
-      loadRecentTransactions(),
-      loadCashSummary(),
-      loadCashiers(),
-    ]);
-
-    setLoading(false);
   }
+}, [profile]);
+async function loadDashboard() {
+  setLoading(true);
 
-  async function loadSummary() {
+  await Promise.all([
+    loadSummary(),
+    loadRecentTransactions(),
+    loadCashiers(),
+  ]);
 
-    const today = new Date().toISOString().split("T")[0];
+  setLoading(false);
+}
 
-    const { data } = await supabase
-      .from("transactions")
-      .select("*")
-      .gte("created_at", `${today}T00:00:00`)
-      .lte("created_at", `${today}T23:59:59`);
+ async function loadSummary() {
+  if (!profile) return;
 
-    const { data: session } = await supabase
-      .from("cash_sessions")
-      .select("*")
-      .eq("status","OPEN")
-      .maybeSingle();
+  const dashboard = await getDashboardData(profile.id);
 
-    let deposits = 0;
-    let withdrawals = 0;
-    let bills = 0;
-    let charges = 0;
-    let fees = 0;
+  setStats({
+    transactions: dashboard.transactions.length,
+    deposits: dashboard.deposits,
+    withdrawals: dashboard.withdrawals,
+    bills: dashboard.bills,
+    charges: dashboard.charges,
+    fees: dashboard.providerFees,
+    profit: dashboard.profit,
+    cashDrawer: dashboard.cashDrawer,
+    sessionOpen: dashboard.sessionOpen,
+  });
 
-    data?.forEach((t:any)=>{
+  setCashSummary({
+    openingCash: dashboard.openingCash,
+    expectedCash: dashboard.expectedCash,
+    actualCash: dashboard.cashDrawer,
+    difference: dashboard.cashDrawer - dashboard.expectedCash,
+  });
+}
 
-      if(t.transaction_type==="Deposit")
-        deposits+=Number(t.amount);
+  async function loadRecentTransactions() {
+  if (!profile) return;
 
-      if(t.transaction_type==="Withdrawal")
-        withdrawals+=Number(t.amount);
+  const dashboard = await getDashboardData(profile.id);
 
-      if(t.transaction_type==="Bill Payment")
-        bills+=Number(t.amount);
+  const recent = [...dashboard.transactions]
+    .sort(
+      (a: any, b: any) =>
+        new Date(b.created_at).getTime() -
+        new Date(a.created_at).getTime()
+    )
+    .slice(0, 10);
 
-      charges+=Number(t.customer_charge||0);
-      fees+=Number(t.provider_fee||0);
+  setRecentTransactions(recent);
+}
 
-    });
+  
 
-    setStats({
+ async function loadCashiers() {
+  if (!profile) return;
 
-      transactions:data?.length||0,
+  const dashboard = await getDashboardData(profile.id);
 
-      deposits,
-
-      withdrawals,
-
-      bills,
-
-      charges,
-
-      fees,
-
-      profit:charges-fees,
-
-      cashDrawer:Number(session?.opening_cash||0),
-
-      sessionOpen:!!session
-
-    });
-
-  }
-
-  async function loadRecentTransactions(){
-
-    const {data}=await supabase
-      .from("transactions")
-      .select("*")
-      .order("created_at",{ascending:false})
-      .limit(10);
-
-    setRecentTransactions(data||[]);
-
-  }
-
-  async function loadCashSummary(){
-
-    const {data}=await supabase
-      .from("cash_sessions")
-      .select("*")
-      .order("opened_at",{ascending:false})
-      .limit(1)
-      .single();
-
-    if(!data) return;
-
-    setCashSummary({
-
-      openingCash:Number(data.opening_cash||0),
-
-      expectedCash:Number(data.expected_cash||0),
-
-      actualCash:Number(data.closing_cash||0),
-
-      difference:Number(data.difference||0)
-
-    });
-
-  }
-
-  async function loadCashiers(){
-
-    const {data}=await supabase
-      .from("transactions")
-      .select(`
-        profit,
-        profiles:cashier_id(full_name)
-      `);
-
-    const grouped:any={};
-
-    data?.forEach((t:any)=>{
-
-      const name=t.profiles?.full_name||"Unknown";
-
-      if(!grouped[name]){
-
-        grouped[name]={
-          transactions:0,
-          profit:0
-        };
-
-      }
-
-      grouped[name].transactions++;
-
-      grouped[name].profit+=Number(t.profit||0);
-
-    });
-
-    setCashiers(
-
-      Object.entries(grouped).map(([name,value]:any)=>({
-
-        name,
-
-        ...value
-
-      }))
-
-    );
-
-  }
+  setCashiers([
+    {
+      name: profile.full_name,
+      transactions: dashboard.transactions.length,
+      profit: dashboard.profit,
+    },
+  ]);
+}
 
   if(loading){
 

@@ -1,13 +1,15 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
+import { useAuth } from "@/components/AuthProvider";
+import { useRequireCashSession } from "@/hooks/useRequireCashSession";
+
 import { supabase } from "@/lib/supabase";
 import { calculateFee } from "@/lib/pricing";
-import { useRequireCashSession } from "@/hooks/useRequireCashSession";
-import { useRouter } from "next/navigation";
 
 type Channel = {
   id: number;
@@ -21,311 +23,513 @@ type BusinessAccount = {
   account_name: string;
 };
 
+type BusinessSettings = {
+  deposit_fee_small: number;
+  deposit_fee_large: number;
+};
+
 export default function NewTransactionPage() {
   const router = useRouter();
+  const { profile } = useAuth();
+
   useRequireCashSession();
-  
+
+  const [sessionId, setSessionId] = useState<number | null>(null);
+
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [businessAccounts, setBusinessAccounts] = useState<BusinessAccount[]>([]);
+  const [businessAccounts, setBusinessAccounts] = useState<
+    BusinessAccount[]
+  >([]);
 
-  const [transactionType, setTransactionType] = useState("Withdrawal");
+  const [settings, setSettings] =
+    useState<BusinessSettings | null>(null);
+
+  const [transactionType, setTransactionType] =
+    useState("Withdrawal");
+
   const [channelId, setChannelId] = useState("");
-  const [businessAccountId, setBusinessAccountId] = useState("");
+
+  const [businessAccountId, setBusinessAccountId] =
+    useState("");
+
   const [customerName, setCustomerName] = useState("");
+
   const [amount, setAmount] = useState("");
-  const [customerCharge, setCustomerCharge] = useState("");
+
+  const [customerCharge, setCustomerCharge] =
+    useState("");
+
   const [reference, setReference] = useState("");
+
   const [remarks, setRemarks] = useState("");
-const [providerFee, setProviderFee] = useState(0);
-const [profit, setProfit] = useState(0);
+
+  const [providerFee, setProviderFee] =
+    useState(0);
+
+  const [profit, setProfit] = useState(0);
+
   useEffect(() => {
-  loadChannels();
-  loadBusinessAccounts();
-}, []);
-useEffect(() => {
-  if (channelId && amount) {
-    calculateProviderFee();
+    loadChannels();
+    loadBusinessAccounts();
+    loadSettings();
+
+    if (profile) {
+      loadCashSession();
+    }
+  }, [profile]);
+
+  useEffect(() => {
+    if (channelId && amount) {
+      calculateProviderFee();
+    }
+  }, [
+    channelId,
+    amount,
+    customerCharge,
+    channels,
+    settings,
+    transactionType,
+  ]);
+
+  async function loadCashSession() {
+    if (!profile) return;
+
+    const { data } = await supabase
+      .from("cash_sessions")
+      .select("id")
+      .eq("cashier_id", profile.id)
+      .eq("status", "OPEN")
+      .maybeSingle();
+
+    setSessionId(data?.id ?? null);
   }
-}, [channelId, amount, customerCharge, channels]);
-async function loadChannels() {
-  const { data, error } = await supabase
-    .from("channels")
-.select("id, name, category, uses_pricing_engine")
-    .eq("active", true)
-    .order("category")
-    .order("name");
 
-  if (!error && data) {
-    setChannels(data);
+  async function loadSettings() {
+    const { data } = await supabase
+      .from("business_settings")
+      .select(
+        "deposit_fee_small,deposit_fee_large"
+      )
+      .single();
+
+    if (data) {
+      setSettings(data);
+    }
   }
-}
 
-async function loadBusinessAccounts() {
-  const { data, error } = await supabase
-    .from("business_accounts")
-    .select("id,account_name")
-    .order("account_name");
+  async function loadChannels() {
+    const { data } = await supabase
+      .from("channels")
+      .select(
+        "id,name,category,uses_pricing_engine"
+      )
+      .eq("active", true)
+      .order("category")
+      .order("name");
 
-  if (!error && data) {
-    setBusinessAccounts(data);
+    if (data) {
+      setChannels(data);
+    }
   }
-}
-async function calculateProviderFee() {
-    const selectedChannel = channels.find(
-  (channel) => channel.id === Number(channelId)
-);
-console.log({
-  channelId,
-  selectedChannel,
-  customerCharge,
-  amount,
-});
-if (!selectedChannel) {
-  setProviderFee(0);
-  setProfit(Number(customerCharge));
-  return;
-}
 
-if (!selectedChannel.uses_pricing_engine) {
-  setProviderFee(0);
-  setProfit(Number(customerCharge));
-  return;
-}
-  const { data, error } = await supabase
+  async function loadBusinessAccounts() {
+    const { data } = await supabase
+      .from("business_accounts")
+      .select("id,account_name")
+      .order("account_name");
+
+    if (data) {
+      setBusinessAccounts(data);
+    }
+  }
+  async function calculateProviderFee() {
+  const selectedChannel = channels.find(
+    (c) => c.id === Number(channelId)
+  );
+
+  if (!selectedChannel) {
+    setProviderFee(0);
+    setProfit(Number(customerCharge || 0));
+    return;
+  }
+
+  // Withdrawal through Bank Transfer has no provider fee
+  if (
+    transactionType === "Withdrawal" &&
+    selectedChannel.category === "Bank Transfer"
+  ) {
+    setProviderFee(0);
+    setProfit(Number(customerCharge || 0));
+    return;
+  }
+
+  // Channels that don't use pricing engine
+  if (!selectedChannel.uses_pricing_engine) {
+    const fee =
+      Number(amount) < 10000
+        ? Number(settings?.deposit_fee_small ?? 20)
+        : Number(settings?.deposit_fee_large ?? 70);
+
+    setProviderFee(fee);
+
+    setProfit(
+      Number(customerCharge || 0) - fee
+    );
+
+    return;
+  }
+
+  // Pricing Engine channels
+  const { data } = await supabase
     .from("provider_fee_rules")
     .select("*")
     .eq("channel_id", Number(channelId))
     .eq("active", true);
 
-  if (error || !data || data.length === 0) {
+  if (!data || data.length === 0) {
     setProviderFee(0);
-    setProfit(Number(customerCharge));
+
+    setProfit(Number(customerCharge || 0));
+
     return;
   }
 
-  const fee = calculateFee(Number(amount), data);
+  const fee = calculateFee(
+    Number(amount),
+    data
+  );
 
   setProviderFee(fee);
-  setProfit(Number(customerCharge) - fee);
+
+  setProfit(
+    Number(customerCharge || 0) - fee
+  );
 }
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+async function handleSubmit(e: React.FormEvent) {
+  e.preventDefault();
 
-    const receiptNumber = `KL-${Date.now()}`;
-
-const { data, error } = await supabase
-  .from("transactions")
-  .insert([      {
-        receipt_number: receiptNumber,
-        customer_name: customerName,
-        transaction_type: transactionType,
-        channel_id: Number(channelId),
-business_account_id: businessAccountId
-  ? Number(businessAccountId)
-  : null,
-amount: Number(amount),
-        customer_charge: Number(customerCharge),
-        provider_fee: providerFee,
-        reference,
-        remarks,
-      },
-   ])
-.select("id")
-.single();
-
-    if (error) {
-      alert(error.message);
-      return;
-    }
-
-
-    setCustomerName("");
-    setAmount("");
-    setCustomerCharge("");
-    setReference("");
-    setRemarks("");
-    setBusinessAccountId("");
-setChannelId("");
-
-window.location.href = `/receipt/${data.id}`;
+  if (!profile) {
+    alert("Please login again.");
+    return;
   }
 
-  return (
-    <div className="flex bg-gray-100 min-h-screen">
-      <Sidebar />
+  // Ensure an open cash session exists
+  const { data: session } = await supabase
+    .from("cash_sessions")
+    .select("id")
+    .eq("cashier_id", profile.id)
+    .eq("status", "OPEN")
+    .maybeSingle();
 
-      <div className="flex-1">
-        <Header />
+  if (!session) {
+    alert("No open cash session.");
+    return;
+  }
 
-        <div className="p-8">
+  const receiptNumber = `KL-${Date.now()}`;
 
-          <h1 className="text-3xl font-bold mb-8">
-            New Transaction
-          </h1>
+  const { data, error } = await supabase
+    .from("transactions")
+    .insert([
+      {
+        receipt_number: receiptNumber,
 
-          <form
-            onSubmit={handleSubmit}
-            className="bg-white rounded-xl shadow p-8 space-y-5 max-w-2xl"
-          >
+        customer_name: customerName,
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Transaction Type
-              </label>
+        transaction_type: transactionType,
 
-              <select
-                className="border rounded-lg w-full p-3"
-                value={transactionType}
-                onChange={(e) => setTransactionType(e.target.value)}
-              >
-                <option>Withdrawal</option>
-                <option>Deposit</option>
-                <option>Transfer</option>
-              </select>
-            </div>
+        channel_id: Number(channelId),
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Channel
-              </label>
+        business_account_id: businessAccountId
+          ? Number(businessAccountId)
+          : null,
 
-              <select
-                className="border rounded-lg w-full p-3"
-                value={channelId}
-                onChange={(e) => setChannelId(e.target.value)}
-                required
-              >
-                <option value="">Select Channel</option>
+        amount: Number(amount),
 
-                {["POS Provider", "Bank Transfer", "Other Mode"].map((category) => {
-  const items = channels.filter(
-    (channel) => channel.category === category
-  );
+        customer_charge: Number(customerCharge),
 
-  if (items.length === 0) return null;
+        provider_fee: providerFee,
 
-  return (
-    <optgroup key={category} label={category}>
-      {items.map((channel) => (
-        <option key={channel.id} value={channel.id}>
-          {channel.name}
-        </option>
-      ))}
-    </optgroup>
-  );
-})}
-              </select>
-            </div>
-<div>
-  <label className="block mb-2 font-semibold">
-    Business Account
-  </label>
+        profit: profit,
 
-  <select
-    className="border rounded-lg w-full p-3"
-    value={businessAccountId}
-    onChange={(e) => setBusinessAccountId(e.target.value)}
-  >
-    <option value="">Select Business Account</option>
+        cashier_id: profile.id,
 
-    {businessAccounts.map((account) => (
-      <option
-        key={account.id}
-        value={account.id}
-      >
-        {account.account_name}
-      </option>
-    ))}
-  </select>
-</div>
-            <div>
-              <label className="block mb-2 font-semibold">
-                Customer Name
-              </label>
+        session_id: session.id,
 
-              <input
-                className="border rounded-lg w-full p-3"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-              />
-            </div>
+        reference,
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Amount
-              </label>
+        remarks,
+      },
+    ])
+    .select("id")
+    .single();
 
-              <input
-                type="number"
-                className="border rounded-lg w-full p-3"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-                required
-              />
-            </div>
+  if (error) {
+    alert(error.message);
+    return;
+  }
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Customer Charge
-              </label>
+  // Clear form
+  setTransactionType("Withdrawal");
+  setChannelId("");
+  setBusinessAccountId("");
+  setCustomerName("");
+  setAmount("");
+  setCustomerCharge("");
+  setReference("");
+  setRemarks("");
+  setProviderFee(0);
+  setProfit(0);
 
-              <input
-                type="number"
-                className="border rounded-lg w-full p-3"
-                value={customerCharge}
-                onChange={(e) => setCustomerCharge(e.target.value)}
-                required
-              />
-            </div>
+  // Open receipt
+  router.push(`/receipt/${data.id}`);
+}
+return (
+  <div className="flex bg-gray-100 min-h-screen">
+    <Sidebar />
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Reference
-              </label>
+    <div className="flex-1">
+      <Header />
 
-              <input
-                className="border rounded-lg w-full p-3"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-              />
-            </div>
+      <div className="p-8">
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Remarks
-              </label>
+        <h1 className="text-3xl font-bold mb-8">
+          New Transaction
+        </h1>
 
-              <textarea
-                className="border rounded-lg w-full p-3"
-                rows={3}
-                value={remarks}
-                onChange={(e) => setRemarks(e.target.value)}
-              />
-            </div>
-<div className="rounded-lg border bg-gray-50 p-4 space-y-2">
-  <div className="flex justify-between">
-    <span className="font-medium">Provider Fee</span>
-    <span>₦{providerFee.toFixed(2)}</span>
-  </div>
+        <form
+          onSubmit={handleSubmit}
+          className="bg-white rounded-xl shadow p-8 space-y-5 max-w-2xl"
+        >
 
-  <div className="flex justify-between">
-    <span className="font-medium">Estimated Profit</span>
-    <span className="font-bold text-green-600">
-      ₦{profit.toFixed(2)}
-    </span>
-  </div>
-</div>
-            <button
-              className="bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-lg"
+          <div>
+            <label className="block mb-2 font-semibold">
+              Transaction Type
+            </label>
+
+            <select
+              className="border rounded-lg w-full p-3"
+              value={transactionType}
+              onChange={(e) =>
+                setTransactionType(e.target.value)
+              }
             >
-              Save Transaction
-            </button>
+              <option>Withdrawal</option>
+              <option>Deposit</option>
+              <option>Bill Payment</option>
+              <option>Transfer</option>
+            </select>
+          </div>
 
-          </form>
+          <div>
+            <label className="block mb-2 font-semibold">
+              Channel
+            </label>
 
-        </div>
+            <select
+              className="border rounded-lg w-full p-3"
+              value={channelId}
+              onChange={(e) =>
+                setChannelId(e.target.value)
+              }
+              required
+            >
+              <option value="">
+                Select Channel
+              </option>
+
+              {["POS Provider", "Bank Transfer", "Other Mode"].map(
+                (category) => {
+                  const items = channels.filter(
+                    (channel) =>
+                      channel.category === category
+                  );
+
+                  if (items.length === 0) return null;
+
+                  return (
+                    <optgroup
+                      key={category}
+                      label={category}
+                    >
+                      {items.map((channel) => (
+                        <option
+                          key={channel.id}
+                          value={channel.id}
+                        >
+                          {channel.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  );
+                }
+              )}
+            </select>
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Business Account
+            </label>
+
+            <select
+              className="border rounded-lg w-full p-3"
+              value={businessAccountId}
+              onChange={(e) =>
+                setBusinessAccountId(e.target.value)
+              }
+            >
+              <option value="">
+                Select Business Account
+              </option>
+
+              {businessAccounts.map((account) => (
+                <option
+                  key={account.id}
+                  value={account.id}
+                >
+                  {account.account_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Customer Name
+            </label>
+
+            <input
+              className="border rounded-lg w-full p-3"
+              value={customerName}
+              onChange={(e) =>
+                setCustomerName(e.target.value)
+              }
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Amount
+            </label>
+
+            <input
+              type="number"
+              className="border rounded-lg w-full p-3"
+              value={amount}
+              onChange={(e) =>
+                setAmount(e.target.value)
+              }
+              required
+            />
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Customer Charge
+            </label>
+
+            <input
+              type="number"
+              className="border rounded-lg w-full p-3"
+              value={customerCharge}
+              onChange={(e) =>
+                setCustomerCharge(e.target.value)
+              }
+              required
+            />
+          </div>
+                    <div className="rounded-xl border bg-gray-50 p-5 space-y-4">
+
+            <div className="flex justify-between">
+              <span className="font-medium text-gray-600">
+                Provider Fee
+              </span>
+
+              <span className="font-bold">
+                ₦{providerFee.toLocaleString()}
+              </span>
+            </div>
+
+            <div className="flex justify-between">
+              <span className="font-medium text-gray-600">
+                Customer Charge
+              </span>
+
+              <span className="font-bold">
+                ₦{Number(customerCharge || 0).toLocaleString()}
+              </span>
+            </div>
+
+            <hr />
+
+            <div className="flex justify-between">
+              <span className="font-semibold">
+                Estimated Profit
+              </span>
+
+              <span
+                className={`font-bold text-lg ${
+                  profit >= 0
+                    ? "text-green-600"
+                    : "text-red-600"
+                }`}
+              >
+                ₦{profit.toLocaleString()}
+              </span>
+            </div>
+
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Reference
+            </label>
+
+            <input
+              className="border rounded-lg w-full p-3"
+              value={reference}
+              onChange={(e) =>
+                setReference(e.target.value)
+              }
+            />
+          </div>
+
+          <div>
+            <label className="block mb-2 font-semibold">
+              Remarks
+            </label>
+
+            <textarea
+              className="border rounded-lg w-full p-3"
+              rows={3}
+              value={remarks}
+              onChange={(e) =>
+                setRemarks(e.target.value)
+              }
+            />
+          </div>
+
+          <button
+            type="submit"
+            className="w-full bg-green-600 hover:bg-green-700 text-white py-4 rounded-xl font-semibold"
+          >
+            Save Transaction
+          </button>
+
+          <button
+            type="button"
+            onClick={() => router.push("/transactions")}
+            className="w-full mt-3 border border-gray-300 py-4 rounded-xl hover:bg-gray-100"
+          >
+            Cancel
+          </button>
+
+        </form>
+
       </div>
     </div>
-  );
+  </div>
+);
 }

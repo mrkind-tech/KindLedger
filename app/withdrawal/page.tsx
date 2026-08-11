@@ -7,6 +7,8 @@ import Header from "@/components/Header";
 import { supabase } from "@/lib/supabase";
 import { calculateFee } from "@/lib/pricing";
 import { useRequireCashSession } from "@/hooks/useRequireCashSession";
+import { useAuth } from "@/components/AuthProvider";
+
 
 type Channel = {
   id: number;
@@ -26,6 +28,7 @@ type BusinessSettings = {
 };
 
 export default function NewTransactionPage() {
+  const { profile } = useAuth();
   const router = useRouter();
 
   useRequireCashSession();
@@ -120,77 +123,85 @@ export default function NewTransactionPage() {
   }
 
   async function calculateProviderFee() {
-    const selectedChannel = channels.find(
-      (c) => c.id === Number(channelId)
-    );
+  const selectedChannel = channels.find(
+    (c) => c.id === Number(channelId)
+  );
 
-    if (!selectedChannel) {
-      setProviderFee(0);
-      setProfit(Number(customerCharge || 0));
-      return;
-    }
+  if (!selectedChannel) {
+    setProviderFee(0);
+    setProfit(Number(customerCharge || 0));
+    return;
+  }
 
-    // Channels that don't use the pricing engine
-    if (!selectedChannel.uses_pricing_engine) {
-      const fee =
-        Number(amount) < 10000
-          ? Number(
-              settings?.deposit_fee_small ?? 20
-            )
-          : Number(
-              settings?.deposit_fee_large ?? 70
-            );
+  // Withdrawal by Bank Transfer = NO provider fee
+  if (
+    transactionType === "Withdrawal" &&
+    selectedChannel.category === "Bank Transfer"
+  ) {
+    setProviderFee(0);
+    setProfit(Number(customerCharge || 0));
+    return;
+  }
 
-      setProviderFee(fee);
-
-      setProfit(
-        Number(customerCharge || 0) - fee
-      );
-
-      return;
-    }
-
-    // Pricing engine channels
-
-    const { data } = await supabase
-      .from("provider_fee_rules")
-      .select("*")
-      .eq(
-        "channel_id",
-        Number(channelId)
-      )
-      .eq("active", true);
-
-    if (!data || data.length === 0) {
-      setProviderFee(0);
-
-      setProfit(Number(customerCharge || 0));
-
-      return;
-    }
-
-    const fee = calculateFee(
-      Number(amount),
-      data
-    );
+  // Channels that don't use pricing engine
+  if (!selectedChannel.uses_pricing_engine) {
+    const fee =
+      Number(amount) < 10000
+        ? Number(settings?.deposit_fee_small ?? 20)
+        : Number(settings?.deposit_fee_large ?? 70);
 
     setProviderFee(fee);
-
-    setProfit(
-      Number(customerCharge || 0) - fee
-    );
+    setProfit(Number(customerCharge || 0) - fee);
+    return;
   }
+
+  // Pricing engine
+  const { data } = await supabase
+    .from("provider_fee_rules")
+    .select("*")
+    .eq("channel_id", Number(channelId))
+    .eq("active", true);
+
+  if (!data || data.length === 0) {
+    setProviderFee(0);
+    setProfit(Number(customerCharge || 0));
+    return;
+  }
+
+  const fee = calculateFee(Number(amount), data);
+
+  setProviderFee(fee);
+  setProfit(Number(customerCharge || 0) - fee);
+}
   async function handleSubmit(e: React.FormEvent) {
   e.preventDefault();
 
+  if (!profile) {
+    alert("User profile not found.");
+    return;
+  }
+
+  // Get current open session
+  const { data: session, error: sessionError } = await supabase
+    .from("cash_sessions")
+    .select("id")
+    .eq("cashier_id", profile.id)
+    .eq("status", "OPEN")
+    .single();
+
+  if (sessionError || !session) {
+    alert("No open cash session.");
+    return;
+  }
+
   const receiptNumber = `KL-${Date.now()}`;
 
-  const { data, error } = await supabase
+  const { error } = await supabase
     .from("transactions")
     .insert([
       {
         receipt_number: receiptNumber,
-        customer_name: customerName,
+customer_name: customerName.trim() || null,
         transaction_type: transactionType,
         channel_id: Number(channelId),
         business_account_id: businessAccountId
@@ -200,12 +211,12 @@ export default function NewTransactionPage() {
         customer_charge: Number(customerCharge),
         provider_fee: providerFee,
         profit: profit,
+        cashier_id: profile.id,
+        session_id: session.id,
         reference,
         remarks,
       },
-    ])
-    .select("id")
-    .single();
+    ]);
 
   if (error) {
     alert(error.message);
@@ -214,7 +225,6 @@ export default function NewTransactionPage() {
 
   alert("Transaction recorded successfully.");
 
-  // Reset form
   setTransactionType("Withdrawal");
   setChannelId("");
   setBusinessAccountId("");
@@ -226,7 +236,6 @@ export default function NewTransactionPage() {
   setProviderFee(0);
   setProfit(0);
 
-  // Don't automatically open the receipt
   router.push("/transactions");
 }
   return (
@@ -345,14 +354,14 @@ export default function NewTransactionPage() {
                 Customer Name
               </label>
 
-              <input
-                className="border rounded-lg w-full p-3"
-                value={customerName}
-                onChange={(e) =>
-                  setCustomerName(e.target.value)
-                }
-                required
-              />
+             <input
+  className="border rounded-lg w-full p-3"
+  value={customerName}
+  onChange={(e) =>
+    setCustomerName(e.target.value)
+  }
+  placeholder="Customer Name (Optional)"
+/>
             </div>
 
             <div>

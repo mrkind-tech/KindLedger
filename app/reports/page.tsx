@@ -1,5 +1,5 @@
 "use client";
-
+import { getDashboardData } from "@/lib/dashboard";
 import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
@@ -41,106 +41,83 @@ export default function ReportsPage() {
   }
 
   async function loadSummary() {
-    const today = new Date().toISOString().split("T")[0];
+  const { data: profile } = await supabase.auth.getUser();
 
-    const { data, error } = await supabase
-      .from("transactions")
-      .select("*")
-      .gte("created_at", `${today}T00:00:00`)
-      .lte("created_at", `${today}T23:59:59`);
+  if (!profile.user) return;
 
-    if (error) {
-      alert(error.message);
-      return;
-    }
+  const dashboard = await getDashboardData(profile.user.id);
 
-    let deposits = 0;
-    let withdrawals = 0;
-    let bills = 0;
-    let charges = 0;
-    let fees = 0;
-
-    data?.forEach((t: any) => {
-      if (t.transaction_type === "Deposit")
-        deposits += Number(t.amount);
-
-      if (t.transaction_type === "Withdrawal")
-        withdrawals += Number(t.amount);
-
-      if (t.transaction_type === "Bill Payment")
-        bills += Number(t.amount);
-
-      charges += Number(t.customer_charge || 0);
-      fees += Number(t.provider_fee || 0);
-    });
-
-    setSummary({
-      deposits,
-      withdrawals,
-      bills,
-      charges,
-      fees,
-      profit: charges - fees,
-    });
-  }
+  setSummary({
+    deposits: dashboard.deposits,
+    withdrawals: dashboard.withdrawals,
+    bills: dashboard.bills,
+    charges: dashboard.charges,
+    fees: dashboard.providerFees,
+    profit: dashboard.profit,
+  });
+}
 
   async function loadCashSummary() {
-    const { data, error } = await supabase
-      .from("cash_sessions")
-      .select("*")
-      .order("opened_at", { ascending: false })
-      .limit(1)
-      .single();
+  const { data: profile } = await supabase.auth.getUser();
 
-    if (error || !data) return;
+  if (!profile.user) return;
 
-    setCashSummary({
-      openingCash: Number(data.opening_cash || 0),
-      expectedCash: Number(data.expected_cash || 0),
-      closingCash: Number(data.closing_cash || 0),
-      difference: Number(data.difference || 0),
-    });
-  }
+  const dashboard = await getDashboardData(profile.user.id);
+
+  setCashSummary({
+    openingCash: dashboard.openingCash,
+    expectedCash: dashboard.expectedCash,
+    closingCash: dashboard.cashDrawer,
+    difference:
+      dashboard.cashDrawer - dashboard.expectedCash,
+  });
+}
 
   async function loadCashierPerformance() {
-    const { data, error } = await supabase
-      .from("transactions")
-      .select(`
-        profit,
-        profiles:cashier_id (
-          full_name
-        )
-      `);
+  const { data, error } = await supabase
+    .from("transactions")
+    .select(`
+      profit,
+      profiles:cashier_id(full_name)
+    `);
 
-    if (error) return;
+  if (error) return;
 
-    const grouped: Record<
-      string,
-      { transactions: number; profit: number }
-    > = {};
+  const grouped: Record<
+    string,
+    {
+      transactions: number;
+      profit: number;
+    }
+  > = {};
 
-    data?.forEach((t: any) => {
-      const name = t.profiles?.full_name || "Unknown";
+  data?.forEach((t: any) => {
+    const name =
+      t.profiles?.full_name ?? "Unknown";
 
-      if (!grouped[name]) {
-        grouped[name] = {
-          transactions: 0,
-          profit: 0,
-        };
-      }
+    if (!grouped[name]) {
+      grouped[name] = {
+        transactions: 0,
+        profit: 0,
+      };
+    }
 
-      grouped[name].transactions++;
+    grouped[name].transactions++;
 
-      grouped[name].profit += Number(t.profit || 0);
-    });
+    grouped[name].profit += Number(
+      t.profit ?? 0
+    );
+  });
 
-    setCashiers(
-      Object.entries(grouped).map(([name, value]) => ({
+  setCashiers(
+    Object.entries(grouped).map(
+      ([name, value]) => ({
         name,
         ...value,
-      }))
-    );
-  }
+      })
+    )
+  );
+}
 
   if (loading) {
     return (
