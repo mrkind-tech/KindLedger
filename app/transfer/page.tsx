@@ -4,13 +4,18 @@ import { useEffect, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import { supabase } from "@/lib/supabase";
+import { useRequireCashSession } from "@/hooks/useRequireCashSession";
+import { useAuth } from "@/components/AuthProvider";
+import { useRouter } from "next/navigation";
 
 type Channel = {
   id: number;
   name: string;
 };
 
-export default function DepositPage() {
+export default function TransferPage() {
+  const { profile } = useAuth();
+  const router = useRouter();
   const [channels, setChannels] = useState<Channel[]>([]);
 
   const [customerName, setCustomerName] = useState("");
@@ -22,6 +27,8 @@ export default function DepositPage() {
   const [loading, setLoading] = useState(false);
   const [providerFee, setProviderFee] = useState(20);
   const [profit, setProfit] = useState(0);
+
+  useRequireCashSession();
   useEffect(() => {
   const depositAmount = Number(amount);
 
@@ -37,15 +44,14 @@ export default function DepositPage() {
   setProfit(Number(customerCharge || 0) - fee);
 }, [amount, customerCharge]);
   useEffect(() => {
-    loadDepositChannels();
+    loadChannels();
   }, []);
 
-  async function loadDepositChannels() {
+  async function loadChannels() {
     const { data, error } = await supabase
       .from("channels")
       .select("id, name")
       .eq("active", true)
-      .eq("allows_deposit", true)
       .order("name");
 
     if (error) {
@@ -63,7 +69,25 @@ export default function DepositPage() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
+    if (!profile) {
+      alert("User profile not found.");
+      return;
+    }
+
     setLoading(true);
+
+    const { data: session, error: sessionError } = await supabase
+      .from("cash_sessions")
+      .select("id")
+      .eq("cashier_id", profile.id)
+      .eq("status", "OPEN")
+      .maybeSingle();
+
+    if (sessionError || !session) {
+      setLoading(false);
+      alert(sessionError?.message ?? "Please open your till before recording a transfer.");
+      return;
+    }
 
     const receiptNumber = `KL-${Date.now()}`;
 
@@ -75,10 +99,12 @@ const { data, error } = await supabase
   .insert([
     {
       receipt_number: receiptNumber,
-      customer_name: customerName,
-      transaction_type: "Deposit",
+customer_name: customerName.trim() || null,
+      transaction_type: "Transfer",
+      cashier_id: profile.id,
       channel_id: Number(terminalId),
       business_account_id: null,
+      session_id: session.id,
       amount: Number(amount),
       customer_charge: Number(customerCharge),
       provider_fee: providerFee,
@@ -107,7 +133,8 @@ const { data, error } = await supabase
     if (channels.length > 0) {
       setTerminalId(String(channels[0].id));
     }
-    window.location.href = `/receipt/${data.id}`;
+
+    router.push("/transactions");
   }
 
   return (
@@ -119,7 +146,7 @@ const { data, error } = await supabase
 
         <div className="p-8">
           <h1 className="text-3xl font-bold mb-8">
-            New Deposit
+            New Transfer
           </h1>
 
           <form
@@ -128,7 +155,7 @@ const { data, error } = await supabase
           >
             <div>
               <label className="block mb-2 font-semibold">
-                Deposit Terminal
+                Transfer Channel
               </label>
 
               <select
@@ -155,13 +182,14 @@ const { data, error } = await supabase
                 Customer Name
               </label>
 
-              <input
-                type="text"
-                className="border rounded-lg w-full p-3"
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                required
-              />
+             <input
+  className="border rounded-lg w-full p-3"
+  value={customerName}
+  onChange={(e) =>
+    setCustomerName(e.target.value)
+  }
+  placeholder="Customer Name (Optional)"
+/>
             </div>
 
             <div>
@@ -237,7 +265,7 @@ const { data, error } = await supabase
               disabled={loading}
               className="bg-green-600 hover:bg-green-700 disabled:bg-gray-400 text-white px-6 py-3 rounded-lg"
             >
-              {loading ? "Saving..." : "Save Deposit"}
+              {loading ? "Saving..." : "Save Transfer"}
             </button>
           </form>
         </div>
