@@ -58,11 +58,7 @@ export default function DashboardPage() {
       profit += Number(row.profit);
 
       if (row.transaction_type === "Deposit") deposits++;
-      if (
-        row.transaction_type === "Withdrawal" ||
-        row.transaction_type === "Transfer"
-      )
-        withdrawals++;
+      if (row.transaction_type === "Withdrawal") withdrawals++;
     });
 
     setStats({

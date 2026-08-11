@@ -59,7 +59,6 @@ const { profile } = useAuth();
  let deposits = 0;
 let withdrawals = 0;
 let billPayments = 0;
-let transfers = 0;
 let charges = 0;
 
 transactions?.forEach((trx: any) => {
@@ -76,9 +75,6 @@ transactions?.forEach((trx: any) => {
       billPayments += Number(trx.amount);
       break;
 
-    case "Transfer":
-      transfers += Number(trx.amount);
-      break;
   }
 
   charges += Number(trx.customer_charge || 0);
@@ -89,8 +85,7 @@ const expected =
   deposits +
   charges -
   withdrawals -
-  billPayments -
-  transfers +
+  billPayments +
   added -
   removed;
 

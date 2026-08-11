@@ -25,7 +25,6 @@ export default function Sidebar() {
     { name: "Withdrawal", href: "/withdrawal", roles: ["ADMIN", "MANAGER", "CASHIER"] },
     { name: "Deposit", href: "/deposit", roles: ["ADMIN", "MANAGER", "CASHIER"] },
     { name: "Bill Payment", href: "/bill-payment", roles: ["ADMIN", "MANAGER", "CASHIER"] },
-    { name: "Transfer", href: "/transfer", roles: ["ADMIN", "MANAGER", "CASHIER"] },
 
     // Records
     { name: "Transactions", href: "/transactions", roles: ["ADMIN", "MANAGER", "CASHIER"] },
@@ -37,19 +36,19 @@ export default function Sidebar() {
   ];
 
   return (
-    <aside className="w-64 min-h-screen bg-red-700 text-white">
-      <div className="p-6 text-2xl font-bold border-b border-red-500">
+    <aside className="w-full shrink-0 bg-red-700 text-white md:min-h-screen md:w-64">
+      <div className="p-4 text-xl font-bold border-b border-red-500 md:p-6 md:text-2xl">
         KindLedger
       </div>
 
-      <nav className="mt-4">
+      <nav className="flex gap-1 overflow-x-auto px-2 py-2 whitespace-nowrap md:mt-4 md:block md:px-0 md:py-0">
         {menu
           .filter((item) => role && item.roles.includes(role))
           .map((item) => (
             <Link
               key={item.href}
               href={item.href}
-              className={`block px-6 py-4 transition ${
+              className={`inline-block px-4 py-3 text-sm transition md:block md:px-6 md:py-4 md:text-base ${
                 pathname === item.href
                   ? "bg-white text-red-700 font-bold"
                   : "hover:bg-red-600"

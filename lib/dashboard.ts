@@ -21,7 +21,6 @@ export async function getDashboardData(cashierId: string) {
       deposits: 0,
       withdrawals: 0,
       bills: 0,
-      transfers: 0,
 
       charges: 0,
       providerFees: 0,
@@ -40,7 +39,6 @@ export async function getDashboardData(cashierId: string) {
   let deposits = 0;
   let withdrawals = 0;
   let bills = 0;
-  let transfers = 0;
 
   let charges = 0;
   let providerFees = 0;
@@ -59,9 +57,6 @@ export async function getDashboardData(cashierId: string) {
         bills += Number(t.amount);
         break;
 
-      case "Transfer":
-        transfers += Number(t.amount);
-        break;
     }
 
     charges += Number(t.customer_charge || 0);
@@ -73,8 +68,7 @@ export async function getDashboardData(cashierId: string) {
     deposits +
     charges -
     withdrawals -
-    bills -
-    transfers;
+    bills;
 
   const expectedCash = cashDrawer;
 
@@ -89,7 +83,6 @@ export async function getDashboardData(cashierId: string) {
     deposits,
     withdrawals,
     bills,
-    transfers,
 
     charges,
     providerFees,

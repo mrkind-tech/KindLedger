@@ -317,7 +317,6 @@ return (
               <option>Withdrawal</option>
               <option>Deposit</option>
               <option>Bill Payment</option>
-              <option>Transfer</option>
             </select>
           </div>
 

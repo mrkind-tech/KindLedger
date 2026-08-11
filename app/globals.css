@@ -24,3 +24,42 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+@media (max-width: 767px) {
+  body {
+    overflow-x: hidden;
+  }
+
+  /* Shared page shell: stack the navigation above content on small screens. */
+  .flex.min-h-screen.bg-gray-100 {
+    flex-direction: column;
+  }
+
+  .flex.min-h-screen.bg-gray-100 > .flex-1 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .flex.min-h-screen.bg-gray-100 > .flex-1 > .p-8 {
+    padding: 1rem;
+  }
+
+  form.p-8 {
+    padding: 1rem;
+  }
+
+  /* Preserve every column and make wide record tables usable on a phone. */
+  .overflow-hidden {
+    overflow-x: auto;
+  }
+
+  .overflow-hidden table {
+    min-width: 40rem;
+  }
+
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}

@@ -5,10 +5,17 @@ import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import { supabase } from "@/lib/supabase";
 import { useRequireCashSession } from "@/hooks/useRequireCashSession";
+import { calculateFee } from "@/lib/pricing";
 
 type Channel = {
   id: number;
   name: string;
+  uses_pricing_engine: boolean;
+};
+
+type BusinessSettings = {
+  deposit_fee_small: number;
+  deposit_fee_large: number;
 };
 
 export default function DepositPage() {
@@ -22,17 +29,43 @@ export default function DepositPage() {
   const [remarks, setRemarks] = useState("");
   const [loading, setLoading] = useState(false);
   const { profile } = useAuth();
-  const [settings, setSettings] = useState<any>(null);
+  const [settings, setSettings] = useState<BusinessSettings | null>(null);
+  const [providerFee, setProviderFee] = useState(0);
+  const [profit, setProfit] = useState(0);
   useRequireCashSession();
 
   useEffect(() => {
     loadDepositChannels();
+    loadSettings();
   }, []);
+
+  useEffect(() => {
+    if (terminalId && amount) {
+      calculateProviderFee();
+    } else {
+      setProviderFee(0);
+      setProfit(Number(customerCharge || 0));
+    }
+  }, [terminalId, amount, customerCharge, channels, settings]);
+
+  async function loadSettings() {
+    const { data, error } = await supabase
+      .from("business_settings")
+      .select("deposit_fee_small,deposit_fee_large")
+      .single();
+
+    if (error) {
+      alert(error.message);
+      return;
+    }
+
+    setSettings(data);
+  }
 
   async function loadDepositChannels() {
     const { data, error } = await supabase
       .from("channels")
-      .select("id, name")
+      .select("id, name, uses_pricing_engine")
       .eq("active", true)
       .eq("allows_deposit", true)
       .order("name");
@@ -47,6 +80,45 @@ export default function DepositPage() {
     if (data && data.length > 0) {
       setTerminalId(String(data[0].id));
     }
+  }
+
+  async function calculateProviderFee() {
+    const selectedChannel = channels.find(
+      (channel) => channel.id === Number(terminalId)
+    );
+
+    if (!selectedChannel) {
+      setProviderFee(0);
+      setProfit(Number(customerCharge || 0));
+      return;
+    }
+
+    const defaultFee =
+      Number(amount) < 10000
+        ? Number(settings?.deposit_fee_small ?? 20)
+        : Number(settings?.deposit_fee_large ?? 70);
+
+    if (!selectedChannel.uses_pricing_engine) {
+      setProviderFee(defaultFee);
+      setProfit(Number(customerCharge || 0) - defaultFee);
+      return;
+    }
+
+    const { data, error } = await supabase
+      .from("provider_fee_rules")
+      .select("*")
+      .eq("channel_id", selectedChannel.id)
+      .eq("active", true);
+
+    if (error || !data?.length) {
+      setProviderFee(defaultFee);
+      setProfit(Number(customerCharge || 0) - defaultFee);
+      return;
+    }
+
+    const fee = calculateFee(Number(amount), data);
+    setProviderFee(fee);
+    setProfit(Number(customerCharge || 0) - fee);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -75,9 +147,6 @@ if (!session) {
 
     const receiptNumber = `KL-${Date.now()}`;
 
-    const providerFee =
-  Number(amount) >= 10000 ? 70 : 20;
-
 const { data, error } = await supabase
   .from("transactions")
   .insert([
@@ -92,6 +161,7 @@ customer_name: customerName.trim() || null,
       amount: Number(amount),
       customer_charge: Number(customerCharge),
       provider_fee: providerFee,
+      profit,
       reference,
       remarks,
       
@@ -114,6 +184,8 @@ customer_name: customerName.trim() || null,
     setCustomerCharge("");
     setReference("");
     setRemarks("");
+    setProviderFee(0);
+    setProfit(0);
 
     
     
@@ -202,13 +274,21 @@ customer_name: customerName.trim() || null,
               />
             </div>
 
-            <div>
-              <label className="block mb-2 font-semibold">
-                Estimated Profit
-              </label>
+            <div className="rounded-lg border bg-gray-50 p-4 space-y-3">
+              <div className="flex justify-between">
+                <span className="font-medium">Provider Charge</span>
+                <span>₦{providerFee.toLocaleString()}</span>
+              </div>
 
-              <div className="border rounded-lg bg-gray-50 p-3 font-semibold text-green-600">
-                ₦{Number(customerCharge || 0).toFixed(2)}
+              <div className="flex justify-between">
+                <span className="font-medium">Estimated Profit</span>
+                <span
+                  className={`font-bold ${
+                    profit >= 0 ? "text-green-600" : "text-red-600"
+                  }`}
+                >
+                  ₦{profit.toLocaleString()}
+                </span>
               </div>
             </div>
 

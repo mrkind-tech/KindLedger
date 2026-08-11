@@ -227,7 +227,6 @@ router.push("/transactions");
               >
                 <option>Withdrawal</option>
                 <option>Deposit</option>
-                <option>Transfer</option>
               </select>
             </div>
 
